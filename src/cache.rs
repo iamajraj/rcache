@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -102,21 +103,21 @@ pub struct Cache {
 }
 
 struct CacheStatsInner {
-    hits: std::sync::atomic::AtomicU64,
-    misses: std::sync::atomic::AtomicU64,
-    evictions: std::sync::atomic::AtomicU64,
-    expired: std::sync::atomic::AtomicU64,
-    memory_bytes: std::sync::atomic::AtomicU64,
+    hits: AtomicU64,
+    misses: AtomicU64,
+    evictions: AtomicU64,
+    expired: AtomicU64,
+    memory_bytes: AtomicU64,
 }
 
 impl Default for CacheStatsInner {
     fn default() -> Self {
         Self {
-            hits: std::sync::atomic::AtomicU64::new(0),
-            misses: std::sync::atomic::AtomicU64::new(0),
-            evictions: std::sync::atomic::AtomicU64::new(0),
-            expired: std::sync::atomic::AtomicU64::new(0),
-            memory_bytes: std::sync::atomic::AtomicU64::new(0),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+            evictions: AtomicU64::new(0),
+            expired: AtomicU64::new(0),
+            memory_bytes: AtomicU64::new(0),
         }
     }
 }
@@ -140,10 +141,10 @@ impl Cache {
                 self.data.remove(key);
                 self.stats
                     .expired
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    .fetch_add(1, Ordering::Relaxed);
                 self.stats
                     .misses
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    .fetch_add(1, Ordering::Relaxed);
                 return Err(CacheError::NotFound);
             }
 
@@ -154,12 +155,12 @@ impl Cache {
 
             self.stats
                 .hits
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                .fetch_add(1, Ordering::Relaxed);
             Ok(entry.value.clone())
         } else {
             self.stats
                 .misses
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                .fetch_add(1, Ordering::Relaxed);
             Err(CacheError::NotFound)
         }
     }
@@ -192,7 +193,7 @@ impl Cache {
 
         self.stats.memory_bytes.fetch_add(
             (entry_size - old_size) as u64,
-            std::sync::atomic::Ordering::Relaxed,
+            Ordering::Relaxed,
         );
 
         Ok(())
@@ -211,7 +212,7 @@ impl Cache {
             let size = k.len() + entry.value.len() + 64;
             self.stats
                 .memory_bytes
-                .fetch_sub(size as u64, std::sync::atomic::Ordering::Relaxed);
+                .fetch_sub(size as u64, Ordering::Relaxed);
             {
                 let mut lru = self.lru.write();
                 lru.pop(&k);
@@ -265,7 +266,7 @@ impl Cache {
 
                 self.stats.memory_bytes.fetch_add(
                     (new_len as i64 - old_len as i64) as u64,
-                    std::sync::atomic::Ordering::Relaxed,
+                    Ordering::Relaxed,
                 );
 
                 drop(e);
@@ -297,7 +298,7 @@ impl Cache {
 
                 self.stats
                     .memory_bytes
-                    .fetch_add(value.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                    .fetch_add(value.len() as u64, Ordering::Relaxed);
 
                 drop(e);
 
@@ -369,7 +370,7 @@ impl Cache {
                         self.data.remove(*k);
                         self.stats
                             .expired
-                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            .fetch_add(1, Ordering::Relaxed);
                         None
                     } else {
                         Some(e.value.clone())
@@ -409,26 +410,26 @@ impl Cache {
         self.data.clear();
         self.stats
             .memory_bytes
-            .store(0, std::sync::atomic::Ordering::Relaxed);
+            .store(0, Ordering::Relaxed);
     }
 
     pub fn stats(&self) -> CacheStats {
         CacheStats {
-            hits: self.stats.hits.load(std::sync::atomic::Ordering::Relaxed),
-            misses: self.stats.misses.load(std::sync::atomic::Ordering::Relaxed),
+            hits: self.stats.hits.load(Ordering::Relaxed),
+            misses: self.stats.misses.load(Ordering::Relaxed),
             evictions: self
                 .stats
                 .evictions
-                .load(std::sync::atomic::Ordering::Relaxed),
+                .load(Ordering::Relaxed),
             expired: self
                 .stats
                 .expired
-                .load(std::sync::atomic::Ordering::Relaxed),
+                .load(Ordering::Relaxed),
             entries: self.data.len(),
             memory_bytes: self
                 .stats
                 .memory_bytes
-                .load(std::sync::atomic::Ordering::Relaxed),
+                .load(Ordering::Relaxed),
         }
     }
 
@@ -444,7 +445,7 @@ impl Cache {
         let current = self
             .stats
             .memory_bytes
-            .load(std::sync::atomic::Ordering::Relaxed) as usize;
+            .load(Ordering::Relaxed) as usize;
 
         if current + required > self.config.max_memory {
             let to_free = (current + required).saturating_sub(self.config.max_memory);
@@ -462,10 +463,10 @@ impl Cache {
                     bytes_needed = bytes_needed.saturating_sub(freed);
                     self.stats
                         .memory_bytes
-                        .fetch_sub(freed as u64, std::sync::atomic::Ordering::Relaxed);
+                        .fetch_sub(freed as u64, Ordering::Relaxed);
                     self.stats
                         .evictions
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        .fetch_add(1, Ordering::Relaxed);
                 }
             } else {
                 break;
@@ -487,14 +488,14 @@ impl Cache {
                 let size = k.len() + entry.value.len() + 64;
                 self.stats
                     .memory_bytes
-                    .fetch_sub(size as u64, std::sync::atomic::Ordering::Relaxed);
+                    .fetch_sub(size as u64, Ordering::Relaxed);
                 count += 1;
             }
         }
 
         self.stats
             .expired
-            .fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
+            .fetch_add(count as u64, Ordering::Relaxed);
         count
     }
 }
@@ -548,26 +549,26 @@ impl Clone for Cache {
                 default_ttl: self.config.default_ttl,
             },
             stats: CacheStatsInner {
-                hits: std::sync::atomic::AtomicU64::new(
-                    self.stats.hits.load(std::sync::atomic::Ordering::Relaxed),
+                hits: AtomicU64::new(
+                    self.stats.hits.load(Ordering::Relaxed),
                 ),
-                misses: std::sync::atomic::AtomicU64::new(
-                    self.stats.misses.load(std::sync::atomic::Ordering::Relaxed),
+                misses: AtomicU64::new(
+                    self.stats.misses.load(Ordering::Relaxed),
                 ),
-                evictions: std::sync::atomic::AtomicU64::new(
+                evictions: AtomicU64::new(
                     self.stats
                         .evictions
-                        .load(std::sync::atomic::Ordering::Relaxed),
+                        .load(Ordering::Relaxed),
                 ),
-                expired: std::sync::atomic::AtomicU64::new(
+                expired: AtomicU64::new(
                     self.stats
                         .expired
-                        .load(std::sync::atomic::Ordering::Relaxed),
+                        .load(Ordering::Relaxed),
                 ),
-                memory_bytes: std::sync::atomic::AtomicU64::new(
+                memory_bytes: AtomicU64::new(
                     self.stats
                         .memory_bytes
-                        .load(std::sync::atomic::Ordering::Relaxed),
+                        .load(Ordering::Relaxed),
                 ),
             },
         }
